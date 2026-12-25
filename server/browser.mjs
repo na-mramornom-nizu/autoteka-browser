@@ -1,5 +1,5 @@
 import {chromium} from 'playwright';
-import {prepare,submit,inspect,probeControls} from './audatex.mjs';
+import {prepare,submit,probeControls} from './audatex.mjs';
 import {feedback,readTerms,currentTerms} from './terms.mjs';
 
 export const viewport={width:1120,height:800};
@@ -51,8 +51,7 @@ export async function openBrowser({onPost,offlineHandler=null}){
        return await route.continue();
      }catch{await route.abort().catch(()=>{})}
    });
-   // A screen is only available to the authenticated on-duty operator,
-   // during a pending, explicitly authorized submission.
+   // Only the applicant can interact, during their own pending verification.
    return {
      async probe(version){
        const response=await page.goto(feedback,{waitUntil:'load',timeout:30000});
@@ -73,15 +72,26 @@ export async function openBrowser({onPost,offlineHandler=null}){
        const result=await submit(page);
        return posted?result:{state:'unknown'};
      },
-     async inspect(){return posted?inspect(page):{state:'pending'}},
      async screen(){
        if(!ownsPage(page)||posted)throw Error('Inactive page');
        return page.screenshot({type:'jpeg',quality:76,fullPage:false,timeout:5000});
      },
      async input(action){
        if(!ownsPage(page)||posted)throw Error('Inactive page');
-       if(action.type==='click')await page.mouse.click(action.x,action.y);
-       else await page.mouse.wheel(0,action.dy);
+       if(action.type==='scroll'){await page.mouse.wheel(0,action.dy);return true}
+       // Only forward an applicant's own pointer actions on the visible
+       // verification widget or a cookie choice. No form edits or navigation.
+       const allowed=await page.evaluate(({x,y})=>{
+         const el=document.elementFromPoint(x,y);
+         if(!el||el.closest('a, input[type=file], input[type=submit], #submitBtn'))return false;
+         if(el.closest('#cookie-notice button[data-cookie-consent]'))return true;
+         if(el.closest('#feedback-captcha, .smart-captcha, .local-captcha'))return true;
+         if(el.tagName!=='IFRAME')return false;
+         try{return ['smartcaptcha.yandexcloud.net','smartcaptcha.yandex.ru','smartcaptcha.cloud.yandex.ru','captcha-api.yandex.ru','captcha.yandex.ru','captcha.yandex.net'].includes(new URL(el.src).hostname)}catch{return false}
+       },action);
+       if(!allowed)return false;
+       await page.mouse.click(action.x,action.y);
+       return true;
      },
      close:async()=>{await context.close().catch(()=>{});await browser.close().catch(()=>{})}
    };

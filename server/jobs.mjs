@@ -6,7 +6,7 @@ import {validateApplication} from './validate.mjs';
 export class Problem extends Error {
  constructor(status,message){super(message);this.status=status}
 }
-const deny=()=>{throw new Problem(403,'Ссылка недействительна или срок доступа истёк.')};
+const deny=()=>{throw new Problem(403,'Срок сессии истёк. Проверьте статус обращения перед повторной подачей.')};
 const conflict=()=>{throw new Problem(409,'Действие недоступно для текущего статуса.')};
 const busy=()=>{throw new Problem(429,'Сервер занят. Данные не отправлены. Попробуйте позже.')};
 const active=new Set(['preparing','verification','submitting']);
@@ -28,9 +28,9 @@ export function createJobs({browser=openBrowser,terms=currentTerms,clock=Date.no
    if(!j||j.expiresAt<=clock())deny();
    return j;
  }
- function operatorJob(id){
-   const j=entries.get(id);
-   if(!j||!j.browser||j.state!=='verification'||j.expiresAt<=clock())conflict();
+ function ownedVerification(token){
+   const j=authorized(token);
+   if(!j.browser||j.state!=='verification'||j.posted)conflict();
    return j;
  }
  async function finish(j,state,reference){
@@ -43,12 +43,12 @@ export function createJobs({browser=openBrowser,terms=currentTerms,clock=Date.no
    if(instance)await instance.close().catch(()=>{});
  }
  function markPost(j){
-   if(!['verification','submitting'].includes(j.state)||j.posted||j.expiresAt<=clock())return false;
+   if(j.state!=='submitting'||j.posted||j.expiresAt<=clock())return false;
    j.posted=true;j.state='submitting';j.expiresAt=clock()+45000;
    return true;
  }
  async function deliver(j){
-   j.state='submitting';j.expiresAt=clock()+45000;j.automatic=true;
+   j.state='submitting';j.expiresAt=clock()+45000;
    try{
      const receipt=await j.browser.submit();
      const final=!j.posted?'failed':['accepted','rejected'].includes(receipt.state)?receipt.state:'unknown';
@@ -97,15 +97,6 @@ export function createJobs({browser=openBrowser,terms=currentTerms,clock=Date.no
        else {byToken.delete(j.key);entries.delete(j.id)}
        continue;
      }
-     // The operator may have clicked the native submit button. Never click it
-     // again. An explicit receipt is required even if navigation succeeded.
-     if(j.state==='submitting'&&j.posted&&!j.automatic&&j.browser&&!j.inspecting){
-       j.inspecting=true;
-       try{
-         const r=await j.browser.inspect();
-         if(['accepted','rejected'].includes(r.state))await finish(j,r.state,r.reference);
-       }catch{}finally{j.inspecting=false}
-     }
    }
  }
  const timer=setInterval(()=>tick().catch(()=>{}),1000);timer.unref();
@@ -116,14 +107,13 @@ export function createJobs({browser=openBrowser,terms=currentTerms,clock=Date.no
      if(j.state!=='idle'||j.reading)conflict();
      let data;
      try{data=await terms()}catch{throw new Problem(503,'Условия Audatex временно недоступны. Данные не переданы.')}
-     if(j.state!=='idle'||j.reading)conflict();
+     if(j.state!=='idle'||j.reading||j.expiresAt<=clock())deny();
      j.version=data.version;
      return data;
    },
    status:token=>visible(authorized(token)),
-   list:()=>[...entries.values()].map(j=>({...visible(j),createdAt:j.createdAt})).reverse(),
-   async screen(id){
-     const j=operatorJob(id);
+   async screen(token){
+     const j=ownedVerification(token);
      if(j.capturing)conflict();
      j.capturing=true;
      try{
@@ -132,20 +122,20 @@ export function createJobs({browser=openBrowser,terms=currentTerms,clock=Date.no
        return bytes;
      }finally{j.capturing=false}
    },
-   async input(id,input){
-     const j=operatorJob(id);
+   async input(token,input){
+     const j=ownedVerification(token);
      if(j.acting)conflict();
      j.acting=true;
-     try{await j.browser.input(input);return visible(j)}finally{j.acting=false}
+     try{if(await j.browser.input(input)===false)throw new Problem(400,'Доступны только элементы проверки.');return visible(j)}finally{j.acting=false}
    },
-   submit(id){
-     const j=operatorJob(id);
+   submit(token){
+     const j=ownedVerification(token);
      if(j.acting)conflict();
      void deliver(j);
      return visible(j);
    },
-   async cancel(id){
-     const j=operatorJob(id);
+   async cancel(token){
+     const j=ownedVerification(token);
      if(j.acting)conflict();
      await finish(j,'expired');return visible(j);
    },

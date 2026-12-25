@@ -76,7 +76,7 @@ function bindForm({target, fields, slots}) {
   must(intact() && inputs.every(([, el]) => !el.value.trim()) && uploads.every(el => !el.files.length) &&
     consents.every(el => !el.checked));
   let valid = () => false, clicked = false, attempted = false;
-  // The operator may use the native button. Protect that path as well, including
+  // Protect the native submit button as well, including
   // changes between Playwright's actionability checks and the submit event.
   window.addEventListener('click', event => {
     if (event.target !== button) return;

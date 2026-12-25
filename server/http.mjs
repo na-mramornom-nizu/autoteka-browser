@@ -1,13 +1,11 @@
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
-import {timingSafeEqual,createHash} from 'node:crypto';
 import {createJobs,Problem} from './jobs.mjs';
 import {simulate} from './demo.mjs';
-import {viewport,probeForm} from './browser.mjs';
+import {viewport} from './browser.mjs';
 const methods=['GET','POST','OPTIONS'];
 const allowed='/autoteka-review/';
 const reject=()=>{throw new Problem(403,'Нет доступа.')};
-const digest=value=>createHash('sha256').update(value).digest();
 export function safeUrl(raw,{originOnly=false}={}){
  const u=new URL(raw);
  if((u.protocol!=='https:'&&!(u.protocol==='http:'&&['127.0.0.1','localhost'].includes(u.hostname)))||
@@ -61,13 +59,11 @@ function limitByKey(){
    if(++value.n>max)throw new Problem(429,'Слишком много запросов. Повторите позже.');
  };
 }
-export function applicationServer({mode,site,api,processor='',operatorKey='',operatorHash='',publicIntake=false,trustProxy=false,
+export function applicationServer({mode,site,api,processor='',publicIntake=false,trustProxy=false,
   jobs=createJobs(),simulateBrowser=simulate,serveSite=false}){
  const front=safeUrl(site),own=safeUrl(api,{originOnly:true});
  if(!['live','demo'].includes(mode))throw Error('Explicit service mode required');
- if(operatorHash&&!/^[a-f0-9]{64}$/.test(operatorHash))throw Error('Incorrect operator key hash');
- if(mode==='live'&&((!operatorHash&&operatorKey.length<32)||!processor.trim()))throw Error('Live deployment requires operator credentials and processor identity.');
- const keyHash=operatorHash?Buffer.from(operatorHash,'hex'):digest(operatorKey);
+ if(mode==='live'&&(!publicIntake||!processor.trim()))throw Error('Live deployment requires explicit public access and processor identity.');
  const live=mode==='live',limit=limitByKey();
  let testing=false;
  const server=createServer({requestTimeout:60000,headersTimeout:12000,maxHeaderSize:8192},async(req,res)=>{
@@ -92,11 +88,6 @@ export function applicationServer({mode,site,api,processor='',operatorKey='',ope
       res.setHeader('Content-Security-Policy',"frame-ancestors 'none'; worker-src 'none'");
       return respond(200,await readFile(new URL('../dist-server/index.html',import.meta.url)),'text/html; charset=utf-8');
     }
-    const files={'/operator':['operator.html','text/html'],'/operator.css':['operator.css','text/css'],'/operator.js':['operator.js','text/javascript']};
-    if(method==='GET'&&Object.hasOwn(files,path)&&live){
-      const [name,type]=files[path];
-      return respond(200,await readFile(new URL(name,import.meta.url)),type+'; charset=utf-8');
-    }
     const ip=(trustProxy?req.headers['x-forwarded-for']?.split(',').at(-1)?.trim():null)||req.socket.remoteAddress;
     limit(ip,400);
     const token=/^Bearer ([\w-]{32,160})$/.exec(req.headers.authorization||'')?.[1]||'';
@@ -112,10 +103,10 @@ export function applicationServer({mode,site,api,processor='',operatorKey='',ope
         res.setHeader('Access-Control-Max-Age','600');
       }
       if(method==='OPTIONS'){if(!origin)reject();res.writeHead(204);return res.end()}
-      if(method==='GET'&&path==='/api/config')return ok({mode,processor,publicIntake:live&&publicIntake});
+      if(method==='GET'&&path==='/api/config')return ok({mode,processor,publicIntake:live&&publicIntake,delivery:'direct',version:4});
       protectedRequest();
       if(method==='POST'&&origin!==front.origin)reject();
-      if(path!=='/api/applications'&&oversizedBody)throw new Problem(400,'Тело запроса не требуется.');
+      if(!['/api/applications','/api/input'].includes(path)&&oversizedBody)throw new Problem(400,'Тело запроса не требуется.');
       if(!live){
         if(method!=='POST'||path!=='/api/demo')reject();
         limit('demo',6);
@@ -126,36 +117,27 @@ export function applicationServer({mode,site,api,processor='',operatorKey='',ope
       if(method==='POST'&&path==='/api/session'&&publicIntake){
         limit('sessions:'+ip,8);return ok(jobs.mint());
       }
-      if(!token)reject();
+      if(!token||token.length!==43)reject();
       if(method==='GET'&&path==='/api/status')return ok(jobs.status(token));
       if(method==='POST'&&path==='/api/terms')return ok(await jobs.terms(token));
       if(method==='POST'&&path==='/api/applications'){
         if(testing)throw new Problem(429,'Сервер проходит проверку. Повторите позже.');
-        limit('applications:'+ip,12);
+        limit('applications:'+ip,6);
         return respond(202,await jobs.start(token,req.headers['x-terms'],()=>readForm(req)));
       }
-    }else if(path.startsWith('/ops/')&&live){
-      protectedRequest();
-      if((origin&&origin!==own.origin)||(method==='POST'&&origin!==own.origin))reject();
-      if(!token||!timingSafeEqual(keyHash,digest(token))){limit('login:'+ip,6);reject()}
-      if(method==='GET'&&path==='/ops/jobs')return ok({mode,publicIntake,jobs:jobs.list()});
-      if(method==='POST'&&['/ops/probe','/ops/selftest'].includes(path)){
-        if(oversizedBody)throw new Problem(400,'Данные не требуются.');
-        if(testing||jobs.list().some(j=>['preparing','verification','submitting'].includes(j.state)))throw new Problem(429,'Сервер занят.');
-        limit('probes',4);testing=true;
-        try{return ok(await (path==='/ops/probe'?probeForm():simulateBrowser()))}finally{testing=false}
+      // Only the session that created this application can see or act on it.
+      // No job identifiers or cross-session operations are accepted.
+      if(method==='GET'&&path==='/api/screen'){
+        limit('screen:'+ip,70);
+        return respond(200,await jobs.screen(token),'image/jpeg');
       }
-      if(method==='POST'&&path==='/ops/invite'){
-        const {token,expiresAt}=jobs.mint();
-        return ok({link:front.href+'#apply='+token,expiresAt});
+      if(method==='POST'&&path==='/api/input'){
+        limit('input:'+ip,90);
+        if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw new Problem(415,'Требуется JSON.');
+        return ok(await jobs.input(token,await readInput(req)));
       }
-      const match=/^\/ops\/([0-9a-f]{24})\/(screen|input|submit|cancel)$/.exec(path);
-      if(!match)reject();
-      const [,id,op]=match;
-      if(op==='screen'&&method==='GET')return respond(200,await jobs.screen(id),'image/jpeg');
-      if(method==='POST'&&op==='input')return ok(await jobs.input(id,await readInput(req)));
-      if(method==='POST'&&op==='submit')return respond(202,jobs.submit(id));
-      if(method==='POST'&&op==='cancel')return ok(await jobs.cancel(id));
+      if(method==='POST'&&path==='/api/submit')return respond(202,jobs.submit(token));
+      if(method==='POST'&&path==='/api/cancel')return ok(await jobs.cancel(token));
     }
     throw new Problem(404,'Страница не найдена.');
   }catch(e){

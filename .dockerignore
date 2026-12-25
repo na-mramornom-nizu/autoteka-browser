@@ -4,4 +4,3 @@
 !src/*.mjs
 !server/
 !server/*.mjs
-!server/operator.*

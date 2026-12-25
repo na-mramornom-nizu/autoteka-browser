@@ -21,7 +21,7 @@ export function fixture(check=false){
  '<textarea name="yourmessage"></textarea>'+
  fileNames.map(name=>'<input name="'+name+'" id="'+name+'" type="file" required>').join('')+
  ['privacy','rules_agree','information_agree'].map(name=>'<input name="'+name+'" type="checkbox" required value="1">').join('')+
- (check?'<div class="local-captcha">Проверка с участием оператора</div>':'')+
+ (check?'<div class="local-captcha">Проверка заявителем</div>':'')+
  '<input type="submit" id="submitBtn" value="Отправить"></form>'+
  ['dialog_agreement','dialog_rules','dialog-message'].map(id=>'<div id="'+id+'">'+
  'Синтетический тест обработки персональных данных. Учебная форма. Заявитель — собственник. В Аудатэкс данные не отправляются.</div>').join('');
