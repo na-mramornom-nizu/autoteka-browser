@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>Обращения в Audatex · Рабочее место СТО</title>
+  <link rel="stylesheet" href="/operator.css">
+  <script defer src="/operator.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand"><span class="mark" aria-hidden="true"></span><span>Проверка отчёта <small>Кабинет сотрудника СТО</small></span></div>
+      <button id="leave" type="button" class="outline" hidden>Выйти</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="card login" id="login" aria-labelledby="accessTitle">
+      <div class="eyebrow">Служебный доступ</div>
+      <h1 id="accessTitle">Обращения в Audatex</h1>
+      <p>Введите пароль сотрудника, чтобы открыть очередь заявок.</p>
+      <div class="credentials">
+        <label for="password">Пароль</label>
+        <input id="password" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" data-lpignore="true" data-1p-ignore="true" required>
+        <button id="enter" type="button">Открыть очередь</button>
+      </div>
+      <p class="error" id="loginError" role="alert" hidden></p>
+      <small>Завершите сеанс кнопкой «Выйти», когда закончите работу.</small>
+    </section>
+    <div id="desk" hidden>
+      <div class="intro">
+        <div>
+          <div class="eyebrow">Обращения в Audatex</div>
+          <h1>Очередь заявок</h1>
+          <div class="tags"><span class="badge" id="mode"></span><small id="intake"></small></div>
+        </div>
+        <button id="invite" type="button">Создать ссылку для заявителя</button>
+      </div>
+      <section id="share" class="card share" aria-label="Ссылка заявителя" hidden>
+        <div class="row"><label for="link">Ссылка для заявителя</label><small id="expiry"></small></div>
+        <div class="linkrow">
+          <input id="link" type="text" readonly autocomplete="off" spellcheck="false">
+          <button type="button" id="copy">Скопировать</button>
+          <button type="button" id="hideLink" class="outline">Скрыть</button>
+        </div>
+        <small id="copyInfo" role="status">Передайте ссылку только заявителю. Не размещайте её в открытом доступе.</small>
+      </section>
+      <p id="notice" role="status" hidden></p>
+      <section class="card viewer" id="viewer" hidden aria-labelledby="screenHeading">
+        <div class="row">
+          <div><h2 id="screenHeading">Проверка на сайте Audatex</h2><small id="activeJob"></small></div>
+          <button id="close" type="button" class="outline compact">Закрыть экран</button>
+        </div>
+        <p>Проверьте заполненную форму. Щёлкайте по нужным элементам на экране. Не нажимайте «Отправить» внутри формы. Для отправки используйте кнопку под экраном.</p>
+        <div class="controls">
+          <div class="scrolls"><button type="button" id="up" class="outline compact" disabled>↑ Вверх</button>
+            <button type="button" id="down" class="outline compact" disabled>↓ Вниз</button></div>
+          <small id="frameState" role="status"></small>
+        </div>
+        <div class="stage">
+          <span id="placeholder">Загрузка экрана…</span>
+          <img id="screen" alt="Текущий экран браузера с формой Audatex" width="1120" height="800" hidden draggable="false">
+        </div>
+        <div class="actions">
+          <button id="cancel" class="danger" type="button" disabled>Отказаться от подачи</button>
+          <button id="submit" type="button" disabled>Проверка пройдена · отправить</button>
+        </div>
+      </section>
+      <section class="card queue" aria-labelledby="queueTitle">
+        <div class="row"><h2 id="queueTitle">Заявки <span id="total"></span></h2>
+          <small id="updated" role="status"></small></div>
+        <div class="job columns" aria-hidden="true"><span>Заявка</span><span>Создана</span><span>Статус</span><span>Действие</span></div>
+        <div id="jobs"></div>
+        <p id="empty">В очереди пока нет заявок.</p>
+      </section>
+      <small class="note">Время указано по часам устройства. Очередь обновляется каждые 5 секунд. На экране заявки могут быть персональные данные.</small>
+    </div>
+  </main>
+  <noscript>Для работы кабинета включите JavaScript.</noscript>
+</body>
+</html>
